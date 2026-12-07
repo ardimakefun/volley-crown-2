@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VOLLEY CROWN 2 — Solstice Bowl</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #090d14;
+      color: #f4f7fb;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #viewport {
+      position: relative;
+      width: min(100vw, calc(100vh * 16 / 9));
+      height: min(100vh, calc(100vw * 9 / 16));
+      max-width: 1280px;
+      max-height: 720px;
+      background: #0d1522;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+      overflow: hidden;
+    }
+    #stage, #hud {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #hud { pointer-events: none; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main id="viewport">
+    <canvas id="stage" width="1280" height="720"></canvas>
+    <canvas id="hud" width="1280" height="720"></canvas>
+    <p id="how-it-plays" class="sr-only">
+      VOLLEY CROWN 2 at Solstice Bowl: Solar Crest vs Fjord Vale in 7v7 3D soccer. Ground goals count 1; connect any lofted pass (RMB or C) and finish with a first-touch volley or header (Space) before the ball bounces to score 2. Manage player stamina (Shift sprint) and hold E to double-team press and steal.
+    </p>
+  </main>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
