@@ -2,6 +2,7 @@
 import { STEP } from './config.js';
 import { createRng } from './random.js';
 import { createMatchState, PHASE_FULLTIME, PHASE_PAUSE, PHASE_TITLE } from './match.js';
+import * as tactics from './tactics.js';
 import * as volleyRule from './volleyRule.js';
 import * as passing from './passing.js';
 import * as pressing from './pressing.js';
@@ -16,13 +17,14 @@ import { createSynthAudio } from './audio.js';
 import { computeMatchStats, createWorld, stepWorld } from './world.js';
 import { createSceneRenderer } from './render3d/scene.js';
 import { renderHud2D } from './hud2d.js';
-import { renderFullTimeModal, renderKickoffCard, renderPauseOverlay } from './modals.js';
+import { hitTestKickoffCard, renderFullTimeModal, renderKickoffCard, renderPauseOverlay } from './modals.js';
 import { stageShot } from './shots.js';
 
 // Keep references live so ES module tree-shaking never strips rule exports.
 export const MODULES = {
   createMatchState,
   createRng,
+  tactics,
   volleyRule,
   passing,
   pressing,
@@ -52,7 +54,7 @@ function renderFrame() {
 
   if (world.match.phase === PHASE_TITLE) {
     renderHud2D(hudCtx, world, renderer3d);
-    renderKickoffCard(hudCtx);
+    renderKickoffCard(hudCtx, world);
   } else if (world.match.phase === PHASE_FULLTIME) {
     renderHud2D(hudCtx, world, renderer3d);
     renderFullTimeModal(hudCtx, world, computeMatchStats(world));
@@ -79,8 +81,20 @@ if (shotParam) {
   const input = createInputController();
   bindControls(stageCanvas, input);
 
-  stageCanvas.addEventListener('click', () => {
-    if (world.match.phase === PHASE_TITLE || world.match.phase === PHASE_FULLTIME) {
+  stageCanvas.addEventListener('click', (e) => {
+    if (world.match.phase === PHASE_TITLE) {
+      const rect = stageCanvas.getBoundingClientRect();
+      const cx = ((e.clientX - rect.left) / rect.width) * 1280;
+      const cy = ((e.clientY - rect.top) / rect.height) * 720;
+      const hit = hitTestKickoffCard(cx, cy);
+      if (hit?.type === 'formation') {
+        tactics.setFormation(world, 'home', hit.value);
+      } else if (hit?.type === 'press') {
+        tactics.setPressLevel(world, 'home', hit.value);
+      } else {
+        input.enterRequested = true;
+      }
+    } else if (world.match.phase === PHASE_FULLTIME) {
       input.enterRequested = true;
     }
   });

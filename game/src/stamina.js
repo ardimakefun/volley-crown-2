@@ -1,10 +1,10 @@
 // Player stamina system: sprint/press drain, jog/stand recovery, volley burst, and tired penalties.
 import { PLAYER_CFG, RULES } from './config.js';
 
-export function drainPlayerStamina(player, dt, sprinting, pressing) {
+export function drainPlayerStamina(player, dt, sprinting, pressing, pressDrainMult = 1) {
   let drain = 0;
   if (sprinting) drain += PLAYER_CFG.sprintDrain;
-  if (pressing) drain += PLAYER_CFG.pressDrain;
+  if (pressing) drain += PLAYER_CFG.pressDrain * pressDrainMult;
   player.stamina = Math.max(0, player.stamina - drain * dt);
 }
 

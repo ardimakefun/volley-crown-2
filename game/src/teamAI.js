@@ -1,26 +1,37 @@
-// 7v7 team AI: formation shifting, lofted crosses, volley finishes, double-team pressing, and keeper dives.
-import { PITCH, PLAYER_CFG, ROSTER, RULES, TEAMS } from './config.js';
+// 7v7 team AI: formation shifting, lofted crosses, volley finishes, tactical pressing, and keeper dives.
+import { PITCH, PLAYER_CFG, TEAMS } from './config.js';
 import { predictLandingSpot } from './ball3d.js';
 import { kickGroundPass, kickLoftedCross, pickPassReceiver } from './passing.js';
 import { attemptPressTackle } from './pressing.js';
 import { chargeGroundShot, executeFirstTouchVolley } from './shooting.js';
 import { drainPlayerStamina, getSpeedFactor, isPlayerTired, recoverPlayerStamina } from './stamina.js';
+import { getFormationAnchor, getPressConfig } from './tactics.js';
 import { isVolleyEligible } from './volleyRule.js';
 
-export function movePlayerToward(player, tx, tz, dt, sprint, isCarrying, pressing) {
+export function movePlayerToward(
+  player,
+  tx,
+  tz,
+  dt,
+  sprint,
+  isCarrying,
+  pressing,
+  pressDrainMult = 1,
+  minSprintStamina = 6,
+) {
   const dx = tx - player.x;
   const dz = tz - player.z;
   const dist = Math.hypot(dx, dz);
   if (dist < 0.25) {
     player.vx = 0;
     player.vz = 0;
-    if (pressing) drainPlayerStamina(player, dt, false, true);
+    if (pressing) drainPlayerStamina(player, dt, false, true, pressDrainMult);
     else recoverPlayerStamina(player, dt, false);
     if (player.pose === 'run') player.pose = 'idle';
     return;
   }
 
-  const canSprint = sprint && player.stamina > 6;
+  const canSprint = sprint && player.stamina > minSprintStamina;
   const speed =
     PLAYER_CFG.baseSpeed *
     (canSprint ? PLAYER_CFG.sprintMult : 1) *
@@ -37,7 +48,7 @@ export function movePlayerToward(player, tx, tz, dt, sprint, isCarrying, pressin
   player.facing = Math.atan2(nz, nx);
   if (player.poseTimer <= 0) player.pose = 'run';
 
-  if (canSprint || pressing) drainPlayerStamina(player, dt, canSprint, pressing);
+  if (canSprint || pressing) drainPlayerStamina(player, dt, canSprint, pressing, pressDrainMult);
   else recoverPlayerStamina(player, dt, true);
 }
 
@@ -60,12 +71,12 @@ export function stepGoalkeeperDive(world, gk, dt, rng) {
       gk.vy = 1.6;
       gk.facing = Math.atan2(predZ - gk.z, ball.x - gk.x);
     }
-    movePlayerToward(gk, homeX, predZ, dt, true, false, false);
+    movePlayerToward(gk, homeX, predZ, dt, true, false, false, 1, 6);
 
     // Save check
-    const reach = ball.isVolleyShot ? 1.85 : 2.55;
-    if (Math.hypot(ball.x - gk.x, ball.z - gk.z) < reach && Math.abs(ball.y - (gk.y + 1.0)) < 2.2) {
-      const saveOdds = world.aiKeeperStrong ? 0.96 : ball.isVolleyShot ? 0.36 : 0.72;
+    const reach = world.aiKeeperStrong ? 4.2 : ball.isVolleyShot ? 1.85 : 2.55;
+    if (Math.hypot(ball.x - gk.x, ball.z - gk.z) < reach && Math.abs(ball.y - (gk.y + 1.0)) < 2.6) {
+      const saveOdds = world.aiKeeperStrong ? 1.0 : ball.isVolleyShot ? 0.36 : 0.72;
       if (rng.next() < saveOdds) {
         ball.vx = team.attackDir * 16;
         ball.vz = (rng.next() - 0.5) * 14;
@@ -79,27 +90,30 @@ export function stepGoalkeeperDive(world, gk, dt, rng) {
     }
   } else {
     const shadeZ = Math.max(-4.5, Math.min(4.5, ball.z * 0.22));
-    movePlayerToward(gk, homeX, shadeZ, dt, false, false, false);
+    movePlayerToward(gk, homeX, shadeZ, dt, false, false, false, 1, 6);
   }
 }
 
 function getFormationTarget(player, world) {
-  const base = ROSTER[player.team][player.slotIndex];
+  const anchor = getFormationAnchor(world, player.team, player.slotIndex);
+  const pressCfg = getPressConfig(world, player.team);
   const dir = TEAMS[player.team].attackDir;
   const ballShiftX = world.ball.x * 0.42;
   const ballShiftZ = world.ball.z * 0.25;
-  let tx = base.x + ballShiftX;
-  let tz = base.z + ballShiftZ * 0.5;
+  let tx = anchor.x + ballShiftX;
+  let tz = anchor.z + ballShiftZ * 0.5;
 
   const myTeamHasBall = world.carrierTeam === player.team || world.ball.feedTeam === player.team;
   if (myTeamHasBall) {
-    tx += dir * (player.role === 'FWD' ? 16 : player.role === 'MID' ? 11 : 6);
-    if (player.role === 'FWD') {
-      tx = Math.max(-43, Math.min(43, dir * 35 + ballShiftX * 0.25));
-      tz = Math.max(-9, Math.min(9, -Math.sign(world.ball.z || 1) * 3.5));
+    tx += dir * (anchor.attackShift[anchor.role] ?? 10);
+    if (anchor.role === 'FWD') {
+      tx = Math.max(-43, Math.min(43, dir * 34 + ballShiftX * 0.24));
+      const sideBias = Math.abs(anchor.z) > 2 ? anchor.z * 0.65 : -Math.sign(world.ball.z || 1) * 3.5;
+      tz = Math.max(-10, Math.min(10, sideBias));
     }
   } else {
-    tx -= dir * (player.role === 'DEF' ? 5 : 2);
+    tx -= dir * (anchor.defenseDrop[anchor.role] ?? 2);
+    tx += dir * pressCfg.linePushX;
   }
   return {
     x: Math.max(-PITCH.halfL + 4, Math.min(PITCH.halfL - 4, tx)),
@@ -112,12 +126,12 @@ export function stepTeamAI(world, dt, rng, userControlledId) {
   const landing = ball.airborneFeed ? predictLandingSpot(ball) : null;
 
   for (const teamKey of ['home', 'away']) {
+    const pressCfg = getPressConfig(world, teamKey);
     const teamPlayers = players.filter((p) => p.team === teamKey);
     const gk = teamPlayers.find((p) => p.role === 'GK');
     if (gk) stepGoalkeeperDive(world, gk, dt, rng);
 
     const outfield = teamPlayers.filter((p) => p.role !== 'GK');
-    // Pick up to 2 non-tired pressers nearest the ball when defending
     const sortedByBall = [...outfield]
       .filter((p) => p.id !== userControlledId)
       .sort((a, b) => {
@@ -127,7 +141,7 @@ export function stepTeamAI(world, dt, rng, userControlledId) {
       });
 
     const primaryChaser = sortedByBall[0]?.id ?? -1;
-    const secondaryPresser = sortedByBall[1]?.id ?? -1;
+    const activePresserIds = new Set(sortedByBall.slice(0, pressCfg.maxPressers).map((p) => p.id));
     const teamHasBall = world.carrierTeam === teamKey;
 
     for (const p of outfield) {
@@ -135,16 +149,16 @@ export function stepTeamAI(world, dt, rng, userControlledId) {
       if (p.aiCooldown === undefined) p.aiCooldown = 0;
       if (p.aiCooldown > 0) p.aiCooldown = Math.max(0, p.aiCooldown - dt);
 
-      // Volley finish opportunity for AI teammates
+      // Volley finish opportunity for AI teammates (allow pass-and-move finishers without old pass cooldown blocking)
       if (
-        p.aiCooldown <= 0 &&
+        p.poseTimer <= 0 &&
         isVolleyEligible(ball, p) &&
-        Math.hypot(p.x - landing.x, p.z - landing.z) < 4.5 &&
-        ball.y < 3.4
+        Math.hypot(p.x - ball.x, p.z - ball.z) < 5.6 &&
+        ball.y < 3.75
       ) {
         const goalZ = (rng.next() - 0.5) * (PITCH.goalW * 0.7);
         if (executeFirstTouchVolley(world, p, goalZ, rng)) {
-          p.aiCooldown = 1.2;
+          p.aiCooldown = 1.8;
           continue;
         }
       }
@@ -154,70 +168,102 @@ export function stepTeamAI(world, dt, rng, userControlledId) {
         const goalX = dir * PITCH.halfL;
         const distGoal = Math.hypot(goalX - p.x, p.z);
 
-        // Shoot when inside striking zone
-        if (p.aiCooldown <= 0 && distGoal < 23 && rng.next() < 0.01) {
-          chargeGroundShot(world, p, goalX, (rng.next() - 0.5) * 9.5, 0.82, rng);
-          p.aiCooldown = 3.2;
+        // Shoot when inside striking zone (balanced rate so matches end ~8-16 shots)
+        const shootRate = teamKey === 'away' ? 0.0055 : 0.0022;
+        if (p.aiCooldown <= 0 && distGoal < 21.5 && Math.abs(p.z) < 11.5 && rng.next() < shootRate) {
+          chargeGroundShot(world, p, goalX, (rng.next() - 0.5) * 9.5, 0.78, rng);
+          p.aiCooldown = 3.8;
           world.carrierId = null;
           continue;
         }
-        // Wide wingers deliver lofted crosses into the box for a 2x volley!
-        if (p.aiCooldown <= 0 && Math.abs(p.z) > 8 && p.x * dir > 4 && rng.next() < 0.025) {
-          const fwd = outfield.find((m) => m.role === 'FWD' && m.id !== p.id);
-          const tx = fwd ? fwd.x + dir * 2 : dir * 36;
-          const tz = fwd ? fwd.z : 0;
-          kickLoftedCross(world, p, tx, tz, rng);
-          p.aiCooldown = 2.8;
-          world.carrierId = null;
-          continue;
-        }
-        // Pass to open teammate (teammate runs onto ball for ~75-85% realistic pass completion)
+        // Wide & half-space attackers deliver lofted feeds into the box for a 2x volley (~5-10 total)
+        const inCrossLane = p.x * dir > 2 && p.x * dir < 38 && Math.abs(p.z) > 3.5;
         const nearestFoe = players
           .filter((f) => f.team !== teamKey)
           .reduce((min, f) => Math.min(min, Math.hypot(f.x - p.x, f.z - p.z)), 99);
-        if (p.aiCooldown <= 0 && nearestFoe > 4.6 && (nearestFoe < 11.5 || rng.next() < 0.015)) {
-          const mate = pickPassReceiver(world, p, dir, -p.z * 0.4, false);
-          if (mate && Math.hypot(mate.x - p.x, mate.z - p.z) > 6.5) {
-            kickGroundPass(world, p, mate.x, mate.z, rng);
-            p.aiCooldown = 2.8;
+        if (p.aiCooldown <= 0 && inCrossLane && (nearestFoe < 11.5 || rng.next() < 0.04) && rng.next() < 0.065) {
+          const targetMate =
+            outfield
+              .filter((m) => m.id !== p.id && m.x * dir > 14 && Math.hypot(m.x - p.x, m.z - p.z) > 6)
+              .sort((a, b) => b.x * dir - a.x * dir)[0] ??
+            outfield.find((m) => m.role === 'FWD' && m.id !== p.id);
+          if (targetMate && Math.hypot(targetMate.x - p.x, targetMate.z - p.z) > 6) {
+            const tx = Math.max(-40, Math.min(40, dir * Math.max(20, targetMate.x * dir + 1.4)));
+            const tz = targetMate.z;
+            kickLoftedCross(world, p, tx, tz, rng, targetMate.id);
+            p.aiCooldown = 5.5;
             world.carrierId = null;
             continue;
           }
         }
-        movePlayerToward(p, goalX - dir * 10, p.z * 0.7, dt, rng.next() < 0.3, true, false);
+        // Pass to open teammate with clear passing lane (~74-84% completion)
+        if (p.aiCooldown <= 0 && nearestFoe > 2.4 && (nearestFoe < 11.5 || rng.next() < 0.024)) {
+          const mate = pickPassReceiver(world, p, dir, -p.z * 0.35, false, true);
+          if (mate && Math.hypot(mate.x - p.x, mate.z - p.z) > 5.0) {
+            kickGroundPass(world, p, mate.x + mate.vx * 0.14, mate.z + mate.vz * 0.14, rng, mate.id);
+            p.aiCooldown = 1.8;
+            world.carrierId = null;
+            continue;
+          }
+        }
+        movePlayerToward(p, goalX - dir * 10, p.z * 0.88, dt, rng.next() < 0.2, true, false, 1, 18);
         continue;
       }
 
       const incomingFriendlyGroundPass =
-        ball.pendingPassFromTeam === teamKey && !ball.airborneFeed && world.carrierId === null && p.id === primaryChaser;
+        ball.pendingPassFromTeam === teamKey &&
+        !ball.airborneFeed &&
+        world.carrierId === null &&
+        (p.id === ball.pendingPassTargetId || (!ball.pendingPassTargetId && p.id === primaryChaser));
 
-      if (ball.airborneFeed && ball.feedTeam === teamKey && p.role === 'FWD' && landing) {
+      const attackingAirRunner =
+        ball.airborneFeed &&
+        ball.feedTeam === teamKey &&
+        landing &&
+        (p.role === 'FWD' || Math.hypot(p.x - landing.x, p.z - landing.z) < 16);
+
+      if (attackingAirRunner) {
         p.pressing = false;
-        movePlayerToward(p, landing.x, landing.z, dt, true, false, false);
+        movePlayerToward(p, landing.x, landing.z, dt, true, false, false, 1, 18);
       } else if (incomingFriendlyGroundPass) {
         p.pressing = false;
-        movePlayerToward(p, ball.x + ball.vx * 0.14, ball.z + ball.vz * 0.14, dt, true, false, false);
-      } else if (!teamHasBall && (p.id === primaryChaser || p.id === secondaryPresser)) {
-        const shouldPress =
-          !isPlayerTired(p) && Math.hypot(p.x - ball.x, p.z - ball.z) < RULES.pressRadius * 1.45;
+        movePlayerToward(p, ball.x + ball.vx * 0.14, ball.z + ball.vz * 0.14, dt, true, false, false, 1, 18);
+      } else if (
+        !teamHasBall &&
+        activePresserIds.has(p.id) &&
+        !(ball.pendingPassFromTeam && ball.pendingPassFromTeam !== teamKey && world.carrierId === null && Math.hypot(p.x - ball.x, p.z - ball.z) > 3.7) &&
+        !(ball.airborneFeed && ball.feedTeam !== teamKey && Math.hypot(p.x - ball.x, p.z - ball.z) > 4.2)
+      ) {
+        const distToBall = Math.hypot(p.x - ball.x, p.z - ball.z);
+        const shouldPress = p.stamina > 17 && distToBall < pressCfg.engageRange;
         p.pressing = shouldPress;
-        movePlayerToward(p, ball.x, ball.z, dt, p.id === primaryChaser && !isPlayerTired(p), false, shouldPress);
+        movePlayerToward(
+          p,
+          ball.x,
+          ball.z,
+          dt,
+          p.id === primaryChaser && p.stamina > 20,
+          false,
+          shouldPress,
+          pressCfg.staminaDrainMult,
+          18,
+        );
         if (
           p.aiCooldown <= 0 &&
-          Math.hypot(p.x - ball.x, p.z - ball.z) < 2.0 &&
+          distToBall < 2.1 &&
           world.carrierId !== null &&
-          rng.next() < 0.0009
+          rng.next() < 0.0008 * pressCfg.tackleAttemptRate
         ) {
           const carrier = players.find((c) => c.id === world.carrierId);
           if (carrier && carrier.team !== teamKey) {
             attemptPressTackle(world, p, carrier, rng);
-            p.aiCooldown = 3.5;
+            p.aiCooldown = 5.0;
           }
         }
       } else {
         p.pressing = false;
         const form = getFormationTarget(p, world);
-        movePlayerToward(p, form.x, form.z, dt, false, false, false);
+        movePlayerToward(p, form.x, form.z, dt, false, false, false, 1, 18);
       }
     }
   }

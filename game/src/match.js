@@ -1,5 +1,6 @@
 // Match clock, half progression, kickoff resets, scoring arithmetic, and full-time state.
-import { ROSTER, RULES, TEAMS } from './config.js';
+import { RULES, TEAMS } from './config.js';
+import { applyFormationRoles, getFormationAnchor } from './tactics.js';
 
 export const PHASE_TITLE = 'title';
 export const PHASE_PLAY = 'play';
@@ -70,17 +71,20 @@ export function resetKickoff(world, kickoffTeam = 'home') {
   world.ball.isVolleyShot = false;
   world.ball.lastTouchTeam = kickoffTeam;
   world.ball.lastTouchPlayerId = null;
+  world.ball.pendingPassFromTeam = null;
+  world.ball.pendingPassFromId = null;
+  world.ball.pendingPassTargetId = null;
   world.ball.trail = [];
   world.ball.crossArcPoints = [];
   world.ball.shotOrigin = null;
 
   for (const teamKey of ['home', 'away']) {
-    const roster = ROSTER[teamKey];
+    applyFormationRoles(world, teamKey);
     const players = world.players.filter((p) => p.team === teamKey);
-    players.forEach((p, idx) => {
-      const def = roster[idx];
-      p.x = def.x;
-      p.z = def.z;
+    players.forEach((p) => {
+      const anchor = getFormationAnchor(world, teamKey, p.slotIndex);
+      p.x = anchor.x;
+      p.z = anchor.z;
       p.y = 0;
       p.vx = 0;
       p.vz = 0;
@@ -89,16 +93,19 @@ export function resetKickoff(world, kickoffTeam = 'home') {
       p.pose = 'idle';
       p.poseTimer = 0;
       p.tackleCooldown = 0;
+      p.tackleImmunity = 0;
       p.pressing = false;
       p.doubleTeamTimer = 0;
-      if (kickoffTeam === 'away' && teamKey === 'away' && def.role === 'FWD') {
+      if (kickoffTeam === 'away' && teamKey === 'away' && p.slotIndex === 6) {
         p.x = 1.6;
-      } else if (kickoffTeam === 'away' && teamKey === 'home' && def.role === 'FWD') {
+        p.z = 0;
+      } else if (kickoffTeam === 'away' && teamKey === 'home' && p.slotIndex === 6) {
         p.x = -5.5;
+        p.z = 0;
       }
     });
   }
-  world.activePlayerId = world.players.find((p) => p.team === 'home' && p.role === 'FWD')?.id ?? 0;
+  world.activePlayerId = world.players.find((p) => p.team === 'home' && p.slotIndex === 6)?.id ?? 0;
 }
 
 export function stepMatchClock(world, dt) {

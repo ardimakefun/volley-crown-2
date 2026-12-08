@@ -20,6 +20,7 @@ export function createBallState() {
     lastTouchPlayerId: null,
     pendingPassFromTeam: null,
     pendingPassFromId: null,
+    pendingPassTargetId: null,
     trail: [],
     crossArcPoints: [],
     shotOrigin: null,
@@ -81,7 +82,7 @@ export function resolveGoalAndBounds(world, onGoal) {
   const halfGoalW = PITCH.goalW * 0.5;
 
   // Check goal crossing at left (-halfL) or right (+halfL)
-  if (Math.abs(ball.x) >= PITCH.halfL + BALL_CFG.radius * 0.35) {
+  if (Math.abs(ball.x) >= PITCH.halfL) {
     const insideWidth = Math.abs(ball.z) <= halfGoalW - 0.28;
     const underBar = ball.y <= PITCH.goalH - 0.15;
     if (insideWidth && underBar) {

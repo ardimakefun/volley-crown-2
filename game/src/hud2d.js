@@ -1,14 +1,23 @@
-// Crisp 1280x720 2D canvas HUD: scoreboard, clock, rule badge, stamina card, minimap, and projected pitch tags.
+// Crisp 1280x720 2D canvas HUD: scoreboard, clock, rule badge, tactical chip, stamina card, minimap, and projected pitch tags.
 import { PITCH, RULES, TEAMS } from './config.js';
 import { formatClock, PHASE_GOAL, PHASE_PLAY } from './match.js';
 import { countActivePressers } from './pressing.js';
-import { isPlayerTired } from './stamina.js';
+import { formatTacticsChip } from './tactics.js';
 import { predictLandingSpot } from './ball3d.js';
 import { getActivePlayer } from './world.js';
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
+}
+
+function rectsOverlap(a, b, pad = 4) {
+  return (
+    a.x < b.x + b.w + pad &&
+    a.x + a.w + pad > b.x &&
+    a.y < b.y + b.h + pad &&
+    a.y + a.h + pad > b.y
+  );
 }
 
 export function drawShield(ctx, cx, cy, primary, trim, isRight = false) {
@@ -270,59 +279,96 @@ export function renderHud2D(ctx, world, renderer) {
     ctx.fillText('LMB Pass · RMB Loft · Space Volley · Shift Sprint · E Press', 40, 693);
   }
 
-  // 6. Minimap (proves both goals always)
+  // 6. Minimap (proves both goals always) & Bottom-right Tactical Chip
   drawMinimap(ctx, world);
 
-  // 7. Projected pitch micro-tags during live play (TIRED player, 2x landing ring, PRESS)
-  if (match.phase === PHASE_PLAY && renderer && world.camera.mode === 'broadcast') {
+  if (match.phase !== 'fulltime') {
+    roundRect(ctx, 980, 644, 276, 60, 10);
+    ctx.fillStyle = 'rgba(15, 23, 36, 0.94)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.55)';
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FFD166';
+    ctx.font = '900 15.5px system-ui, sans-serif';
+    ctx.fillText(formatTacticsChip(world, 'home'), 1118, 666);
+
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillText('TACTICS  [F] Form · [T] Press', 1118, 688);
+  }
+
+  // 7. Projected pitch micro-tags during live play (2x landing ring, TIRED 15-24%, PRESS)
+  if (match.phase === PHASE_PLAY && renderer && world.camera.mode !== 'volley') {
+    const drawnBoxes = [];
+    const canPlace = (box) => {
+      if (box.x < 36 || box.x + box.w > 1244 || box.y < 118 || box.y + box.h > 622) return false;
+      return !drawnBoxes.some((b) => rectsOverlap(box, b, 6));
+    };
+
+    if (isAirborne) {
+      const land = predictLandingSpot(ball);
+      const pt = renderer.projectWorld(land.x, 0.2, land.z);
+      const box = { x: pt.x - 32, y: pt.y + 12, w: 64, h: 20 };
+      if (pt.visible && canPlace(box)) {
+        roundRect(ctx, box.x, box.y, box.w, box.h, 5);
+        ctx.fillStyle = 'rgba(217, 119, 6, 0.96)';
+        ctx.fill();
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '900 11.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('2× ZONE', pt.x, box.y + 10.5);
+        drawnBoxes.push(box);
+      }
+    }
+
     let tiredShown = 0;
-    let pressTagShown = false;
     for (const p of world.players) {
-      if (isPlayerTired(p) && tiredShown < 1) {
+      const stamPct = Math.round(p.stamina);
+      if (stamPct >= 15 && stamPct <= 24 && tiredShown < 1) {
         const pt = renderer.projectWorld(p.x, p.y + 3.2, p.z);
-        if (pt.visible && pt.y > 125 && pt.y < 605 && pt.x > 60 && pt.x < 1220) {
-          roundRect(ctx, pt.x - 36, pt.y - 12, 72, 20, 5);
-          ctx.fillStyle = 'rgba(153, 27, 27, 0.94)';
+        const box = { x: pt.x - 39, y: pt.y - 12, w: 78, h: 20 };
+        if (pt.visible && canPlace(box)) {
+          roundRect(ctx, box.x, box.y, box.w, box.h, 5);
+          ctx.fillStyle = 'rgba(153, 27, 27, 0.95)';
           ctx.fill();
           ctx.strokeStyle = '#FCA5A5';
-          ctx.lineWidth = 1.2;
+          ctx.lineWidth = 1.3;
           ctx.stroke();
           ctx.fillStyle = '#FFFFFF';
-          ctx.font = '800 11px system-ui, sans-serif';
+          ctx.font = '800 11.5px system-ui, sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(`TIRED ${Math.round(p.stamina)}%`, pt.x, pt.y - 1);
+          ctx.fillText(`TIRED ${stamPct}%`, pt.x, box.y + 10.5);
+          drawnBoxes.push(box);
           tiredShown += 1;
-        }
-      }
-      if (p.pressing && !pressTagShown && world.camera.mode === 'broadcast') {
-        const pt = renderer.projectWorld(p.x, 0.1, p.z + 2.5);
-        if (pt.visible && pt.y > 130 && pt.y < 600) {
-          roundRect(ctx, pt.x - 26, pt.y - 9, 52, 18, 4);
-          ctx.fillStyle = 'rgba(220, 38, 38, 0.92)';
-          ctx.fill();
-          ctx.fillStyle = '#FFFFFF';
-          ctx.font = '800 11px system-ui, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('PRESS', pt.x, pt.y + 1);
-          pressTagShown = true;
         }
       }
     }
 
-    if (isAirborne && world.camera.mode === 'broadcast') {
-      const land = predictLandingSpot(ball);
-      const pt = renderer.projectWorld(land.x, 0.2, land.z);
-      if (pt.visible && pt.y > 140 && pt.y < 600) {
-        roundRect(ctx, pt.x - 22, pt.y + 14, 44, 18, 5);
-        ctx.fillStyle = 'rgba(217, 119, 6, 0.95)';
-        ctx.fill();
-        ctx.strokeStyle = '#FEF08A';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '900 11px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('2× ZONE', pt.x, pt.y + 24);
+    let pressTagsShown = 0;
+    for (const p of world.players) {
+      if (p.pressing && pressTagsShown < 2) {
+        const pt = renderer.projectWorld(p.x, 0.1, p.z + 2.5);
+        const box = { x: pt.x - 28, y: pt.y - 10, w: 56, h: 20 };
+        if (pt.visible && canPlace(box)) {
+          roundRect(ctx, box.x, box.y, box.w, box.h, 5);
+          ctx.fillStyle = 'rgba(220, 38, 38, 0.94)';
+          ctx.fill();
+          ctx.strokeStyle = '#FCA5A5';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '800 11.5px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('PRESS', pt.x, box.y + 10.5);
+          drawnBoxes.push(box);
+          pressTagsShown += 1;
+        }
       }
     }
   }

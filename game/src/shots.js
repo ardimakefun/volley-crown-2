@@ -1,6 +1,6 @@
 // Deterministic ?shot=kickoff|play|cover|end scenes driven through real physics and match simulation.
 import { PITCH, RULES, STEP } from './config.js';
-import { snapCameraToBroadcast } from './camera.js';
+import { snapCameraToBroadcast, snapCameraToCross } from './camera.js';
 import { PHASE_PLAY, PHASE_TITLE } from './match.js';
 import { kickLoftedCross } from './passing.js';
 import { attemptPressTackle } from './pressing.js';
@@ -23,6 +23,9 @@ const NO_INTENT = {
   enter: false,
   pause: false,
   rematch: false,
+  formationSelect: null,
+  cycleFormation: false,
+  cyclePress: false,
 };
 
 function runSteps(world, seconds, aiHome = true) {
@@ -45,6 +48,7 @@ function stageAttackGoal(world, scoringTeam, shooterNum, assistNum, useVolley) {
 
   const prevStrong = world.aiKeeperStrong;
   world.aiKeeperStrong = false;
+  if (shooter.stamina < 55) shooter.stamina = 68;
 
   // Clear defenders & wrong-foot keeper to far side so real shot beats the dive
   for (const p of world.players) {
@@ -100,7 +104,10 @@ function stageAttackGoal(world, scoringTeam, shooterNum, assistNum, useVolley) {
   }
 
   for (let i = 0; i < 240; i += 1) {
-    if (oppGk && world.match.phase === PHASE_PLAY) oppGk.z = 5.5;
+    if (oppGk && world.match.phase === PHASE_PLAY) {
+      oppGk.x = dir * (PITCH.halfL - 2.3);
+      oppGk.z = 5.6;
+    }
     stepWorld(world, STEP, NO_INTENT, true);
     if (world.match.stats[scoringTeam].goals > goalsBefore && world.match.phase === PHASE_PLAY) break;
   }
@@ -139,50 +146,65 @@ export function stageShot(name, world) {
   advanceClockTo(world, 151);
 
   if (name === 'play') {
-    // Stage live airborne lofted cross from #7 Nadia Korr -> #9 Marek Solis with pressing & tired midfielder
+    // Stage live airborne lofted cross from #7 Nadia Korr -> #9 Marek Solis with pressing, 2x ZONE, and tired midfielder
     const korr = getPlayer(world, 'home', 7);
     const solis = getPlayer(world, 'home', 9);
+    const taro = getPlayer(world, 'home', 10);
     const lind = getPlayer(world, 'away', 5);
     const noll = getPlayer(world, 'away', 6);
     const holm = getPlayer(world, 'away', 10);
     const berg = getPlayer(world, 'away', 2);
     const keld = getPlayer(world, 'away', 1);
 
-    korr.x = 17;
-    korr.z = 11;
-    solis.x = 36;
-    solis.z = -3.5;
-    lind.x = 32;
-    lind.z = 1.6;
+    // Move non-featured outfield players cleanly behind play so they neither intercept nor clutter the frame
+    const featured = new Set([korr.id, solis.id, taro.id, lind.id, noll.id, holm.id, berg.id, keld.id]);
+    for (const p of world.players) {
+      if (!featured.has(p.id) && p.role !== 'GK') {
+        p.x = Math.min(8, p.x);
+      }
+      if (p.id !== holm.id && p.stamina < 32) p.stamina = 48;
+      p.tackleImmunity = 0;
+    }
+
+    korr.x = 18.5;
+    korr.z = 10.5;
+    korr.poseTimer = 0;
+    solis.x = 34.5;
+    solis.z = -1.5;
+    taro.x = 16.2;
+    taro.z = 1.8;
+    taro.aiCooldown = 1.0;
+    lind.x = 31.2;
+    lind.z = 4.2;
     lind.pressing = true;
-    noll.x = 24;
-    noll.z = 15.5;
+    noll.x = 23.0;
+    noll.z = 13.5;
     noll.pressing = true;
-    berg.x = 34;
-    berg.z = -12;
+    berg.x = 36.5;
+    berg.z = -8.5;
     keld.x = 47.4;
-    keld.z = -1;
-    holm.x = 11;
-    holm.z = -8.5;
+    keld.z = -0.5;
+    holm.x = 25.0;
+    holm.z = -5.8;
     holm.stamina = 100;
-    drainPlayerStamina(holm, 4.4, true, true); // genuinely drained to ~21%
+    drainPlayerStamina(holm, 2.88, true, true); // genuinely drained to ~19-20%
     korr.stamina = 100;
     drainPlayerStamina(korr, 1.8, true, false); // ~68%
 
-    world.activePlayerId = solis.id; // prevent AI from volleying mid-flight during capture
+    world.activePlayerId = solis.id; // prevent AI from prematurely volleying mid-flight during capture
     world.ball.x = korr.x + 0.9;
     world.ball.y = 0.48;
     world.ball.z = korr.z - 0.3;
     world.ball.trail = [];
     world.carrierId = korr.id;
-    kickLoftedCross(world, korr, solis.x + 1.5, solis.z, world.rng);
+    kickLoftedCross(world, korr, solis.x + 1.8, solis.z, world.rng, solis.id);
     world.carrierId = null;
 
-    runSteps(world, 0.48, false);
+    runSteps(world, 0.42, false);
     world.activePlayerId = korr.id;
     lind.pressing = true;
     noll.pressing = true;
-    snapCameraToBroadcast(world.camera);
+    snapCameraToCross(world.camera, 1);
     return { shot: 'play' };
   }
 
@@ -234,6 +256,7 @@ export function stageShot(name, world) {
 
   // Step cross halfway so arc ribbon builds cleanly, then Solis connects first-touch 2x side-volley!
   runSteps(world, 0.55, false);
+  snapCameraToBroadcast(world.camera);
   world.ball.x = solis.x + 0.8;
   world.ball.y = 2.05;
   world.ball.z = solis.z;

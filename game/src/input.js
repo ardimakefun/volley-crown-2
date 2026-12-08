@@ -1,4 +1,4 @@
-// Keyboard + mouse controls: WASD move, mouse aim, LMB pass, RMB/C loft, Space volley/shoot, Shift sprint, E press, Q switch.
+// Keyboard + mouse controls: WASD move, mouse aim, LMB pass, RMB/C loft, Space volley/shoot, Shift sprint, E press, Q switch, F/1-3 formation, T press intensity.
 export function createInputController() {
   return {
     keys: new Set(),
@@ -16,6 +16,9 @@ export function createInputController() {
     enterRequested: false,
     pauseToggled: false,
     rematchRequested: false,
+    formationSelect: null,
+    cycleFormation: false,
+    cyclePress: false,
   };
 }
 
@@ -32,6 +35,11 @@ export function bindControls(canvas, input) {
     }
     if (code === 'KeyC') input.loftRequested = true;
     if (code === 'KeyQ') input.switchRequested = true;
+    if (code === 'KeyF') input.cycleFormation = true;
+    if (code === 'Digit1') input.formationSelect = '2-3-1';
+    if (code === 'Digit2') input.formationSelect = '3-2-1';
+    if (code === 'Digit3') input.formationSelect = '2-2-2';
+    if (code === 'KeyT') input.cyclePress = true;
     if (code === 'Enter') input.enterRequested = true;
     if (code === 'KeyP') input.pauseToggled = true;
     if (code === 'KeyR') input.rematchRequested = true;
@@ -84,6 +92,9 @@ export function samplePlayerIntent(input, dt) {
     enter: input.enterRequested,
     pause: input.pauseToggled,
     rematch: input.rematchRequested,
+    formationSelect: input.formationSelect,
+    cycleFormation: input.cycleFormation,
+    cyclePress: input.cyclePress,
   };
 
   input.passRequested = false;
@@ -95,5 +106,8 @@ export function samplePlayerIntent(input, dt) {
   input.enterRequested = false;
   input.pauseToggled = false;
   input.rematchRequested = false;
+  input.formationSelect = null;
+  input.cycleFormation = false;
+  input.cyclePress = false;
   return intent;
 }

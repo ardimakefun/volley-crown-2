@@ -16,6 +16,7 @@ import {
   startRematch,
   stepMatchClock,
 } from './match.js';
+import { createTacticsState, cycleFormation, cyclePressLevel, setFormation } from './tactics.js';
 import { checkPassCompletion, kickGroundPass, kickLoftedCross, pickPassReceiver } from './passing.js';
 import { attemptPressTackle, evaluateDoubleTeam, updatePressRings } from './pressing.js';
 import { chargeGroundShot, executeFirstTouchVolley } from './shooting.js';
@@ -47,6 +48,7 @@ function createPlayers() {
         poseTimer: 0,
         pressing: false,
         tackleCooldown: 0,
+        tackleImmunity: 0,
         doubleTeamTimer: 0,
       });
     });
@@ -59,6 +61,7 @@ export function createWorld(seed = 1, audio = null) {
     rng: createRng(seed),
     audio,
     match: createMatchState(),
+    tactics: createTacticsState(),
     ball: createBallState(),
     players: createPlayers(),
     crowd: createCrowdState(),
@@ -171,6 +174,7 @@ function resolveBallOwnership(world) {
   let minDist = RULES.controlRadius;
   for (const p of players) {
     if (p.poseTimer > 0 && (p.pose === 'kick' || p.pose === 'volley')) continue;
+    if (ball.airborneFeed && ball.feedTeam === p.team && ball.y >= RULES.volleyMinHeight) continue;
     const d = Math.hypot(p.x - ball.x, p.z - ball.z);
     if (d < minDist && Math.abs(ball.y - p.y) < 1.3) {
       minDist = d;
@@ -178,10 +182,11 @@ function resolveBallOwnership(world) {
     }
   }
 
-  if (closest && Math.hypot(ball.vx, ball.vz) < 28) {
+  if (closest && Math.hypot(ball.vx, ball.vz) < 29) {
     checkPassCompletion(world, closest);
     world.carrierId = closest.id;
     world.carrierTeam = closest.team;
+    closest.tackleImmunity = 1.15;
     ball.lastTouchTeam = closest.team;
     ball.lastTouchPlayerId = closest.id;
     ball.airborneFeed = false;
@@ -206,6 +211,12 @@ export function stepWorld(world, dt, intent, aiControlledHome = false) {
   world.simTime += dt;
   const { match, ball, players } = world;
 
+  if (match.phase === PHASE_TITLE || match.phase === PHASE_PLAY) {
+    if (intent.formationSelect) setFormation(world, 'home', intent.formationSelect);
+    else if (intent.cycleFormation) cycleFormation(world, 'home');
+    if (intent.cyclePress) cyclePressLevel(world, 'home');
+  }
+
   if (intent.enter && match.phase === PHASE_TITLE) {
     match.phase = PHASE_PLAY;
     world.audio?.playWhistle?.();
@@ -225,6 +236,7 @@ export function stepWorld(world, dt, intent, aiControlledHome = false) {
 
   for (const p of players) {
     if (p.poseTimer > 0) p.poseTimer = Math.max(0, p.poseTimer - dt);
+    if (p.tackleImmunity > 0) p.tackleImmunity = Math.max(0, p.tackleImmunity - dt);
     if (p.y > 0) {
       p.y += p.vy * dt;
       p.vy -= 14 * dt;
